@@ -30,11 +30,17 @@ async function carregarNuvem(){
  if(!acessoAtual.includes('logistica.operar')&&!acessoAtual.includes('logistica.consultar'))resultado.delete('logistica');
  estados=resultado;saude("base","ok");
 }
+ function conflitoRevisao(erro) {
+    return erro?.code === '40001' ||
+        (erro?.code === 'P0001' &&
+         String(erro?.message || '').includes(
+             'Outra conta já salvou nesta área'
+         ));
+}
 function sincronizar(repetir=false){
  // Uma única gravação em andamento por aba; nenhuma repetição automática após erro.
  if(emEnvio)return fila;
- if(erroGravacao && (erroGravacao.code==='40001'||!repetir||falhasEnvio>=5||Date.now()<novoEnvioEm)){
-  informar(erroGravacao.code==='40001'?'Conflito de revisão. Baixe a cópia pendente e busque os dados atualizados.':falhasEnvio>=5?'Limite de tentativas atingido. Baixe uma cópia e busque os dados atualizados.':'Envio pausado. Aguarde antes de tentar novamente.');
+if(erroGravacao && (conflitoRevisao(erroGravacao)||!repetir||falhasEnvio>=5||Date.now()<novoEnvioEm)){  informar(conflitoRevisao(erroGravacao)?'Conflito de revisão. Baixe a cópia pendente e busque os dados atualizados.':falhasEnvio>=5?'Limite de tentativas atingido. Baixe uma cópia e busque os dados atualizados.':'Envio pausado. Aguarde antes de tentar novamente.');
   const rejeitada=Promise.reject(erroGravacao);rejeitada.catch(()=>{});return rejeitada;
  }
  if(!pendentes.size)return Promise.resolve();
@@ -58,7 +64,7 @@ function sincronizar(repetir=false){
    saude('sync',pendentes.size?'pending':'ok');informar(pendentes.size?'Alterações aguardando envio…':'Alterações confirmadas no Supabase.');
   }catch(e){
    erroGravacao=e;falhasEnvio++;novoEnvioEm=Date.now()+Math.min(60000,2000*2**Math.min(falhasEnvio-1,5));
-   saude('sync','fail');informar(e.code==='40001'?'Conflito de revisão. Envio bloqueado. Baixe uma cópia e busque os dados atualizados.':'Salvamento não confirmado. Baixe uma cópia; nova tentativa somente manual após a pausa.');throw e;
+   saude('sync','fail');informar(conflitoRevisao(e)?'Conflito de revisão. Envio bloqueado. Baixe uma cópia e busque os dados atualizados.':'Salvamento não confirmado. Baixe uma cópia; nova tentativa somente manual após a pausa.');throw e;
   }finally{
    emEnvio=false;areaEmEnvio=null;
    if(!erroGravacao&&pendentes.size)agendarEnvio();
